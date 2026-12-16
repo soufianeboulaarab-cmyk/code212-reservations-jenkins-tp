@@ -185,7 +185,7 @@ def promotion_main(decision, number=None):
         scan(jenkins)
         number = next_build(jenkins, MAIN, previous)
     elif number is None:
-        number = jenkins.trigger(MAIN)
+        number = jenkins.trigger(MAIN, {'MODE_JDK': 'parallele'})
     label = 'tp6-approuve' if decision == 'approve' else 'tp6-refuse'
     print(f'{label} : en attente de la demande sur {MAIN}/{number}/', flush=True)
     def save_url(path):
