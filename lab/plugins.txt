@@ -1,0 +1,9 @@
+workflow-aggregator
+pipeline-stage-view
+git
+github-branch-source
+junit
+coverage
+docker-workflow
+sonar
+credentials-binding
