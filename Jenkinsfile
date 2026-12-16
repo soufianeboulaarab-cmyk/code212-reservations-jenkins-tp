@@ -22,6 +22,7 @@ pipeline {
 
     options {
         skipDefaultCheckout()
+        disableConcurrentBuilds()
     }
 
     parameters {
@@ -89,10 +90,67 @@ pipeline {
                 }
             }
         }
-        stage('Livraison de démonstration') {
-            when { not { changeRequest() } }
+        stage('Archiver le JAR') {
+            when { branch 'main' }
             steps {
-                echo 'Livraison autorisée par le Quality Gate'
+                sh 'sha256sum target/reservations-1.0.0.jar | tee target/reservations-1.0.0.jar.sha256'
+                archiveArtifacts artifacts: 'target/reservations-1.0.0.jar,target/reservations-1.0.0.jar.sha256',
+                    fingerprint: true
+                stash name: 'jar-valide', includes: 'target/reservations-1.0.0.jar,target/reservations-1.0.0.jar.sha256'
+            }
+        }
+        stage('Approbation') {
+            when {
+                beforeInput true
+                branch 'main'
+            }
+            options {
+                timeout(time: 5, unit: 'MINUTES')
+            }
+            input {
+                id 'promouvoir-jar'
+                message 'Promouvoir le JAR archivé en recette locale ?'
+                ok 'Promouvoir'
+                submitterParameter 'APPROUVE_PAR'
+            }
+            steps {
+                echo "Promotion approuvée par ${env.APPROUVE_PAR}"
+            }
+        }
+        stage('Recette locale') {
+            when { branch 'main' }
+            steps {
+                ws("${env.WORKSPACE}@recette") {
+                    deleteDir()
+                    unstash 'jar-valide'
+                    sh '''
+                        set -eu
+                        sha256sum -c target/reservations-1.0.0.jar.sha256
+                        java -jar target/reservations-1.0.0.jar 8092 > serveur.log 2>&1 &
+                        pid=$!
+                        nettoyage() {
+                            kill "$pid" 2>/dev/null || true
+                            wait "$pid" 2>/dev/null || true
+                            echo "Processus Java arrêté (PID $pid)"
+                        }
+                        trap nettoyage EXIT
+                        trap 'exit 1' HUP INT TERM
+                        for tentative in $(seq 1 15); do
+                            statut=$(curl --max-time 2 -sS -o health.txt -w '%{http_code}' \
+                                http://127.0.0.1:8092/health 2>/dev/null || true)
+                            if [ "$statut" = 200 ] && [ "$(cat health.txt)" = ok ]; then
+                                echo 'GET /health : HTTP 200'
+                                cat health.txt
+                                exit 0
+                            fi
+                            kill -0 "$pid" 2>/dev/null || break
+                            sleep 1
+                        done
+                        cat serveur.log
+                        echo 'Le test de santé a échoué.' >&2
+                        exit 1
+                    '''
+                }
             }
         }
     }
