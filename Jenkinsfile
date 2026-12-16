@@ -17,6 +17,11 @@ pipeline {
                 sh 'mvn -B clean verify'
             }
             post {
+                success {
+                    recordCoverage tools: [[parser: 'JACOCO', pattern: 'target/site/jacoco/jacoco.xml']],
+                        id: 'jacoco', name: 'JaCoCo', sourceCodeRetention: 'EVERY_BUILD'
+                    archiveArtifacts artifacts: 'target/site/jacoco/jacoco.xml'
+                }
                 always {
                     junit 'target/surefire-reports/TEST-*.xml'
                 }
