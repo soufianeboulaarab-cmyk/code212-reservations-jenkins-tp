@@ -46,6 +46,31 @@ class ServiceReservationsTest {
     }
 
     @Test
+    void lesMaterielsDisponiblesSontTriesEtExcluentCeuxQuiSontOccupes() {
+        service.reserver("CAM-01", "Equipe A", debut, debut.plusHours(1));
+        assertEquals(java.util.List.of("3D-01", "VR-01"),
+            service.materielsDisponibles(debut.plusMinutes(15), debut.plusMinutes(45)));
+    }
+
+    @Test
+    void laDisponibiliteRespecteLesBornesDuCreneau() {
+        service.reserver("CAM-01", "Equipe A", debut, debut.plusHours(1));
+        assertFalse(service.estDisponible("CAM-01", debut, debut.plusHours(1)));
+        assertTrue(service.estDisponible("CAM-01", debut.plusHours(1), debut.plusHours(2)));
+        assertTrue(service.estDisponible("CAM-01", debut.minusHours(1), debut));
+        assertTrue(service.estDisponible("VR-01", debut, debut.plusHours(1)));
+    }
+
+    @Test
+    void laDisponibiliteValideLeMaterielEtLeCreneau() {
+        assertThrows(IllegalArgumentException.class, () -> service.estDisponible(null, debut, debut.plusHours(1)));
+        assertThrows(IllegalArgumentException.class, () -> service.estDisponible("ABSENT", debut, debut.plusHours(1)));
+        assertThrows(IllegalArgumentException.class, () -> service.estDisponible("CAM-01", null, debut));
+        assertThrows(IllegalArgumentException.class, () -> service.materielsDisponibles(debut, null));
+        assertThrows(IllegalArgumentException.class, () -> service.materielsDisponibles(debut, debut));
+    }
+
+    @Test
     void leFiltreExclutLesAutresMateriels() {
         var camera = service.reserver("CAM-01", "Equipe A", debut, debut.plusHours(1));
         service.reserver("VR-01", "Equipe B", debut, debut.plusHours(1));
