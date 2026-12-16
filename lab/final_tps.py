@@ -159,23 +159,32 @@ def promotion_pipeline():
 
 
 def input_action(jenkins, number, decision, callback=None):
-    path = f'{MAIN}/{number}/input/promouvoir-jar/'
-    poll(lambda: 'Promouvoir le JAR' in jenkins.request(f'{MAIN}/{number}/consoleText')[0].decode(), 200)
+    base = f'{MAIN}/{number}/'
+
+    def pending():
+        try:
+            return jenkins.get_json(base + 'wfapi/pendingInputActions')
+        except urllib.error.HTTPError as error:
+            if error.code != 404:
+                raise
+            return None
+
+    action = poll(pending, 200)[0]
     if callback:
-        callback(path)
+        callback(action['redirectApprovalUrl'].lstrip('/'))
     if decision == 'approve':
-        jenkins.post(path + 'proceedEmpty')
+        jenkins.post(f'{base}input/{action["id"]}/proceedEmpty')
     else:
-        jenkins.post(path + 'abort')
+        jenkins.post(action['abortUrl'])
 
 
-def promotion_main(decision):
+def promotion_main(decision, number=None):
     jenkins = Jenkins()
-    if decision == 'approve':
+    if number is None and decision == 'approve':
         previous = jenkins.get_json(f'{MAIN}/api/json?tree=lastBuild[number]')['lastBuild']['number']
         scan(jenkins)
         number = next_build(jenkins, MAIN, previous)
-    else:
+    elif number is None:
         number = jenkins.trigger(MAIN)
     label = 'tp6-approuve' if decision == 'approve' else 'tp6-refuse'
     print(f'{label} : en attente de la demande sur {MAIN}/{number}/', flush=True)
@@ -183,7 +192,7 @@ def promotion_main(decision):
         (PROOFS / f'{label}-input-url.txt').write_text(path, encoding='utf-8')
         if os.environ.get('CODE212_CAPTURE_INPUT') == '1':
             subprocess.run([sys.executable, '-X', 'utf8', str(ROOT / 'lab' / 'captures.py'),
-                            f'{label}-demande', path], cwd=ROOT, check=False)
+                            f'{label}-demande', path, '--find', 'Promouvoir le JAR'], cwd=ROOT, check=False)
     input_action(jenkins, number, decision, save_url)
     jenkins.done(MAIN, number, label, 'SUCCESS' if decision == 'approve' else 'ABORTED')
     if decision == 'approve':
@@ -218,6 +227,8 @@ def promotion_pr():
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('cases', nargs='+')
+    parser.add_argument('--resume-number', type=int)
+    args = parser.parse_args()
     operations = {
         'threshold-red': lambda: threshold(80, 'FAILURE'),
         'threshold-green': lambda: threshold(40, 'SUCCESS'),
@@ -226,13 +237,13 @@ if __name__ == '__main__':
         'matrix-sequential': lambda: matrix_run('sequentiel', 'tp5-sequentiel'),
         'matrix-parallel': lambda: matrix_run('parallele', 'tp5-parallele'),
         'promotion-pipeline': promotion_pipeline,
-        'promotion-approve': lambda: promotion_main('approve'),
+        'promotion-approve': lambda: promotion_main('approve', args.resume_number),
         'promotion-abort': lambda: promotion_main('abort'),
         'promotion-pr': promotion_pr,
     }
-    for case in parser.parse_args().cases:
+    for case in args.cases:
         try:
             operations[case]()
         except urllib.error.HTTPError as error:
-            print(error.read().decode(errors='replace')[:1200], flush=True)
+            print(f'Jenkins HTTP {error.code}: {error.reason}', flush=True)
             raise
